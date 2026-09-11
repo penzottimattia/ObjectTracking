@@ -104,7 +104,10 @@ def main():
         display = TkDisplay(title="ObjectTracker")
 
     tracked, _, refiner, glctx = build_multi_camera_state(
-        objects, cameras, args.debug, args.mesh_origin
+        objects, cameras, args.debug, args.mesh_origin,
+        flip_whole_along_bb_axis=(
+            consensus.flip_whole_along_bb_axis if consensus is not None else None
+        ),
     )
     _, sam = load_sam3(args.confidence)
     capture = MultiCameraCapture(cameras, args.width, args.height, args.fps)

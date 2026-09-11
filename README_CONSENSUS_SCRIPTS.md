@@ -79,3 +79,19 @@ about X, which leaves +X unchanged while flipping Y and Z back. This is not soft
 or unoriented-axis alignment: the positive forced-axis arrow still overlaps and
 points the same way in all views. Set the parameter to `false` to disable this
 automatic branch correction.
+
+
+### Whole overlay flip around a bounding-box axis
+
+Some meshes need their origin gizmo and oriented 3D bounding box rotated together.
+Configure the visualization correction in the consensus YAML:
+
+```yaml
+consensus:
+  flip_whole_along_bb_axis: x
+```
+
+Accepted values are `x`, `y`, `z`, or `null`. The code applies a 180-degree
+rotation about the selected bounding-box-local axis and around the oriented box
+center. It affects the box and mesh-origin overlay together, without modifying
+FoundationPose state, consensus input poses, or ROS pose publications.
