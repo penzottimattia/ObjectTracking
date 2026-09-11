@@ -71,6 +71,7 @@ def main():
         track_batch,
     )
     from utils.tracking_utils import (
+        apply_bb_axis_flip,
         draw_multi_camera_vis,
         load_sam3,
         print_pose,
@@ -186,8 +187,12 @@ def main():
                     for unit in units:
                         state = unit.obj["camera_states"][unit.camera_idx]
                         if state["pose"] is not None:
+                            output_pose = apply_bb_axis_flip(
+                                state["pose"], unit.obj["to_origin"],
+                                unit.obj.get("flip_whole_along_bb_axis"),
+                            )
                             print_pose(
-                                state["pose"],
+                                output_pose,
                                 f"{unit.obj['name']}@{unit.frame['name']}",
                             )
 

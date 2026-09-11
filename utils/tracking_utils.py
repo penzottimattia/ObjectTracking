@@ -171,13 +171,18 @@ def make_bb_axis_flip(axis: Optional[str]) -> np.ndarray:
 
 
 def apply_bb_axis_flip(pose: np.ndarray, to_origin: np.ndarray,
-                       axis: Optional[str]) -> Tuple[np.ndarray, np.ndarray]:
-    """Flip the mesh-origin and OBB-center poses together about the OBB center."""
-    to_center = np.linalg.inv(to_origin)
-    flip = make_bb_axis_flip(axis)
-    flipped_mesh_pose = pose @ to_center @ flip @ to_origin
-    flipped_center_pose = pose @ to_center @ flip
-    return flipped_mesh_pose, flipped_center_pose
+                       axis: Optional[str]) -> np.ndarray:
+    """Rotate an object pose 180 degrees about an OBB-local axis and center."""
+    pose = np.asarray(pose)
+    if axis is None:
+        return pose.copy()
+    to_center = np.linalg.inv(np.asarray(to_origin))
+    return pose @ to_center @ make_bb_axis_flip(axis) @ np.asarray(to_origin)
+
+
+def bb_center_pose(pose: np.ndarray, to_origin: np.ndarray) -> np.ndarray:
+    """Return the OBB-center pose corresponding to a mesh-origin pose."""
+    return np.asarray(pose) @ np.linalg.inv(np.asarray(to_origin))
 
 def create_shared_estimator_components():
     """
@@ -339,7 +344,6 @@ def draw_tracking_vis(
     fps_val: float,
     object_name: str,
     mesh_origin: bool = False,
-    flip_whole_along_bb_axis: Optional[str] = None,
 ) -> np.ndarray:
     """
     Render the tracking overlay on a BGR image.
@@ -361,13 +365,11 @@ def draw_tracking_vis(
     """
     vis_bgr = color_bgr.copy()
     if initialized and pose is not None:
-        flipped_pose, center_pose = apply_bb_axis_flip(
-            pose, to_origin, flip_whole_along_bb_axis
-        )
-        # Pose used for the axis gizmo: mesh origin or OBB center
+        center_pose = pose @ np.linalg.inv(to_origin)
+        # Pose used for the axis gizmo: mesh origin or AABB center
         vis_rgb = cv2.cvtColor(vis_bgr, cv2.COLOR_BGR2RGB)
         vis_rgb = draw_posed_3d_box(K, img=vis_rgb, ob_in_cam=center_pose, bbox=bbox)
-        axis_pose = flipped_pose if mesh_origin else center_pose
+        axis_pose = pose if mesh_origin else center_pose
         vis_rgb = draw_xyz_axis(
             vis_rgb,
             ob_in_cam=axis_pose,
@@ -418,14 +420,15 @@ def draw_multi_tracking_vis(
 
     for obj in tracked_objects:
         if obj["initialized"] and obj["pose"] is not None:
-            flipped_pose, center_pose = apply_bb_axis_flip(
+            output_pose = apply_bb_axis_flip(
                 obj["pose"], obj["to_origin"],
                 obj.get("flip_whole_along_bb_axis"),
             )
+            center_pose = bb_center_pose(output_pose, obj["to_origin"])
             vis_rgb = draw_posed_3d_box(
                 K, img=vis_rgb, ob_in_cam=center_pose, bbox=obj["bbox"],
             )
-            axis_pose = flipped_pose if obj.get("mesh_origin") else center_pose
+            axis_pose = output_pose if obj.get("mesh_origin") else center_pose
             vis_rgb = draw_xyz_axis(
                 vis_rgb,
                 ob_in_cam=axis_pose,

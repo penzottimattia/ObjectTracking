@@ -81,17 +81,15 @@ points the same way in all views. Set the parameter to `false` to disable this
 automatic branch correction.
 
 
-### Whole overlay flip around a bounding-box axis
-
-Some meshes need their origin gizmo and oriented 3D bounding box rotated together.
-Configure the visualization correction in the consensus YAML:
+### Whole output-frame flip around a bounding-box axis
 
 ```yaml
 consensus:
   flip_whole_along_bb_axis: x
 ```
 
-Accepted values are `x`, `y`, `z`, or `null`. The code applies a 180-degree
-rotation about the selected bounding-box-local axis and around the oriented box
-center. It affects the box and mesh-origin overlay together, without modifying
-FoundationPose state, consensus input poses, or ROS pose publications.
+Accepted values are `x`, `y`, `z`, or `null`. This applies a 180-degree
+rotation around the selected oriented-bounding-box-local axis and box center.
+The corrected frame is used consistently for visualization, standalone console
+output, individual camera ROS topics, and the fused ROS topic. FoundationPose
+internal tracking state and the raw poses used to test consensus remain unchanged.
