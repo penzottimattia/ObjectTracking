@@ -50,3 +50,46 @@ The fused topic uses the `world_frame` from the consensus YAML. Individual camer
 ```
 
 On confirmed disagreement, the scripts call the same internal reset routine used by keyboard and ROS service resets. All camera/object states are cleared, GPU cache cleanup is requested, and SAM3 registration starts again.
+
+
+## Axis-aligned camera overlays
+
+Set `consensus.force_align_axis` to `x`, `y`, or `z` for a symmetric object.
+The standalone multi-camera visualizer then uses a visualization-only pose for
+each camera: the selected object axis is identical in the common world frame,
+while each raw camera translation is retained so the overlay stays on the
+observed object. The raw tracker state is not modified. The fused ROS pose uses
+the same canonical axis. Omit the setting or use `null` for the original behavior.
+
+
+### Automatic 180-degree twist correction
+
+Use the directed forced axis together with automatic twist correction:
+
+```yaml
+consensus:
+  force_align_axis: x
+  auto_correct_forced_axis_twist: true
+```
+
+The X direction is first aligned exactly across cameras. The implementation then
+checks Y and Z against the raw camera pose. If both are reversed, that identifies
+an avoidable 180-degree twist around X. It applies a local 180-degree rotation
+about X, which leaves +X unchanged while flipping Y and Z back. This is not soft
+or unoriented-axis alignment: the positive forced-axis arrow still overlaps and
+points the same way in all views. Set the parameter to `false` to disable this
+automatic branch correction.
+
+
+### Whole output-frame flip around a bounding-box axis
+
+```yaml
+consensus:
+  flip_whole_along_bb_axis: x
+```
+
+Accepted values are `x`, `y`, `z`, or `null`. This applies a 180-degree
+rotation around the selected oriented-bounding-box-local axis and box center.
+The corrected frame is used consistently for visualization, standalone console
+output, individual camera ROS topics, and the fused ROS topic. FoundationPose
+internal tracking state and the raw poses used to test consensus remain unchanged.

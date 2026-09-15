@@ -93,6 +93,67 @@ def _rotation_distance_deg(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.degrees(np.arccos(cosine)))
 
 
+def _axis_aligned_candidate(rotation: np.ndarray, aligned: np.ndarray,
+                            axis_index: int, target: np.ndarray) -> np.ndarray:
+    """Build the closest right-handed frame for one directed aligned axis."""
+    secondary_index = (axis_index + 1) % 3
+    secondary = rotation[:, secondary_index].copy()
+    secondary -= aligned * np.dot(aligned, secondary)
+    if np.linalg.norm(secondary) < 1e-9:
+        secondary = target[:, secondary_index].copy()
+        secondary -= aligned * np.dot(aligned, secondary)
+    secondary /= np.linalg.norm(secondary)
+    result = np.empty((3, 3), dtype=np.float64)
+    result[:, axis_index] = aligned
+    result[:, secondary_index] = secondary
+    remaining_index = 3 - axis_index - secondary_index
+    cyclic = (axis_index, secondary_index, remaining_index) in (
+        (0, 1, 2), (1, 2, 0), (2, 0, 1)
+    )
+    result[:, remaining_index] = (np.cross(aligned, secondary) if cyclic
+                                  else np.cross(secondary, aligned))
+    return _normalize_rotation(result)
+
+
+def _rotate_pi_about_local_axis(rotation: np.ndarray, axis_index: int) -> np.ndarray:
+    """Apply a 180 degree local twist while leaving the selected axis fixed."""
+    twist = np.eye(3, dtype=np.float64)
+    for index in range(3):
+        if index != axis_index:
+            twist[index, index] = -1.0
+    return _normalize_rotation(rotation @ twist)
+
+
+def _align_rotation_axis(rotation: np.ndarray, target: np.ndarray, axis: str,
+                         auto_correct_twist: bool = True) -> np.ndarray:
+    """Align one directed axis and automatically resolve a 180 degree twist.
+
+    The forced axis always keeps the target's positive direction. After that
+    alignment, the two non-forced axes are inspected against the raw pose. If
+    both are reversed, the result contains an avoidable half-turn around the
+    forced axis. Applying a local 180 degree twist about that axis leaves the
+    forced axis unchanged and restores both non-forced axes.
+    """
+    axis_index = {"x": 0, "y": 1, "z": 2}[axis]
+    rotation = _normalize_rotation(rotation)
+    target = _normalize_rotation(target)
+    # Start from the target frame so all cameras receive the same directed
+    # forced axis and the same nominal twist. The raw pose is used below only
+    # to detect the equivalent half-turn branch.
+    result = _axis_aligned_candidate(
+        target, target[:, axis_index], axis_index, target
+    )
+    if not auto_correct_twist:
+        return result
+
+    non_forced = [index for index in range(3) if index != axis_index]
+    dots = [float(np.dot(result[:, index], rotation[:, index]))
+            for index in non_forced]
+    if all(dot < 0.0 for dot in dots):
+        result = _rotate_pi_about_local_axis(result, axis_index)
+    return result
+
+
 def average_poses(poses) -> np.ndarray:
     poses = [np.asarray(pose, dtype=np.float64) for pose in poses]
     if not poses:
@@ -140,7 +201,10 @@ class PoseConsensus:
                  translation_tolerance_m: float = 0.05,
                  rotation_tolerance_deg: float = 10.0,
                  min_cameras: int = 2,
-                 failures_before_reset: int = 3):
+                 failures_before_reset: int = 3,
+                 force_align_axis: Optional[str] = None,
+                 auto_correct_forced_axis_twist: bool = True,
+                 flip_whole_along_bb_axis: Optional[str] = None):
         if min_cameras < 2:
             raise ValueError("min_cameras must be at least 2")
         if failures_before_reset < 1:
@@ -150,6 +214,19 @@ class PoseConsensus:
         self.rotation_tolerance_deg = float(rotation_tolerance_deg)
         self.min_cameras = int(min_cameras)
         self.failures_before_reset = int(failures_before_reset)
+        if force_align_axis is not None:
+            force_align_axis = str(force_align_axis).lower()
+            if force_align_axis not in {"x", "y", "z"}:
+                raise ValueError("force_align_axis must be one of: x, y, z")
+        self.force_align_axis = force_align_axis
+        self.auto_correct_forced_axis_twist = bool(auto_correct_forced_axis_twist)
+        if flip_whole_along_bb_axis is not None:
+            flip_whole_along_bb_axis = str(flip_whole_along_bb_axis).lower()
+            if flip_whole_along_bb_axis not in {"x", "y", "z"}:
+                raise ValueError(
+                    "flip_whole_along_bb_axis must be one of: x, y, z"
+                )
+        self.flip_whole_along_bb_axis = flip_whole_along_bb_axis
         self._failure_streaks: Dict[str, int] = {}
 
     @classmethod
@@ -169,6 +246,26 @@ class PoseConsensus:
         else:
             self._failure_streaks.pop(object_name, None)
 
+    def align_camera_pose_for_display(self, camera: str, camera_T_object: np.ndarray,
+                                      pose_world: np.ndarray) -> np.ndarray:
+        """Return a camera-frame pose whose selected axis matches fused world pose.
+
+        Translation is intentionally retained from the raw tracker pose so the
+        overlay remains attached to the observed object. Only the configured
+        axis direction is canonicalized in the common world frame.
+        """
+        pose = np.asarray(camera_T_object, dtype=np.float64).copy()
+        if self.force_align_axis is None or camera not in self.world_T_camera:
+            return pose
+        world_T_object = self.world_T_camera[camera] @ pose
+        world_T_object[:3, :3] = _align_rotation_axis(
+            world_T_object[:3, :3], pose_world[:3, :3], self.force_align_axis,
+            auto_correct_twist=self.auto_correct_forced_axis_twist,
+        )
+        aligned_camera_pose = np.linalg.inv(self.world_T_camera[camera]) @ world_T_object
+        aligned_camera_pose[:3, 3] = pose[:3, 3]
+        return aligned_camera_pose
+
     def evaluate(self, object_name: str,
                  camera_T_object: Mapping[str, Optional[np.ndarray]]) -> ConsensusResult:
         world_poses = {}
@@ -186,6 +283,21 @@ class PoseConsensus:
             return ConsensusResult(False, False, False, None, 0.0, 0.0, cameras,
                                    f"need {self.min_cameras} cameras, got {len(cameras)}")
 
+        # Canonicalize the configured symmetric axis before measuring camera
+        # disagreement. This is deliberately part of consensus evaluation,
+        # rather than a display-only post-process, so an equivalent rotational
+        # branch cannot accumulate failures and trigger a tracker reset.
+        if self.force_align_axis is not None:
+            target_rotation = world_poses[cameras[0]][:3, :3]
+            for camera in cameras:
+                aligned_pose = world_poses[camera].copy()
+                aligned_pose[:3, :3] = _align_rotation_axis(
+                    aligned_pose[:3, :3], target_rotation,
+                    self.force_align_axis,
+                    auto_correct_twist=self.auto_correct_forced_axis_twist,
+                )
+                world_poses[camera] = aligned_pose
+
         max_translation = 0.0
         max_rotation = 0.0
         for i, first in enumerate(cameras):
@@ -198,8 +310,8 @@ class PoseConsensus:
                       max_rotation <= self.rotation_tolerance_deg)
         if consistent:
             self._failure_streaks[object_name] = 0
-            fused = average_poses(world_poses.values())
-            reason = "camera poses agree"
+            fused = average_poses([world_poses[camera] for camera in cameras])
+            reason = "camera poses agree after configured rotation alignment"
         else:
             streak = self._failure_streaks.get(object_name, 0) + 1
             self._failure_streaks[object_name] = streak

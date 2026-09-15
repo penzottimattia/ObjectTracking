@@ -71,6 +71,7 @@ def main():
         track_batch,
     )
     from utils.tracking_utils import (
+        apply_bb_axis_flip,
         draw_multi_camera_vis,
         load_sam3,
         print_pose,
@@ -104,7 +105,10 @@ def main():
         display = TkDisplay(title="ObjectTracker")
 
     tracked, _, refiner, glctx = build_multi_camera_state(
-        objects, cameras, args.debug, args.mesh_origin
+        objects, cameras, args.debug, args.mesh_origin,
+        flip_whole_along_bb_axis=(
+            consensus.flip_whole_along_bb_axis if consensus is not None else None
+        ),
     )
     _, sam = load_sam3(args.confidence)
     capture = MultiCameraCapture(cameras, args.width, args.height, args.fps)
@@ -155,9 +159,13 @@ def main():
                     from utils.consensus_tracking import (
                         evaluate_tracked_objects,
                         should_reset_any,
+                        update_consensus_display_poses,
                     )
                     consensus_results = evaluate_tracked_objects(
                         consensus, tracked, cameras
+                    )
+                    update_consensus_display_poses(
+                        consensus, tracked, cameras, consensus_results
                     )
                     if should_reset_any(consensus_results):
                         detail = "; ".join(
@@ -179,8 +187,12 @@ def main():
                     for unit in units:
                         state = unit.obj["camera_states"][unit.camera_idx]
                         if state["pose"] is not None:
+                            output_pose = apply_bb_axis_flip(
+                                state["pose"], unit.obj["to_origin"],
+                                unit.obj.get("flip_whole_along_bb_axis"),
+                            )
                             print_pose(
-                                state["pose"],
+                                output_pose,
                                 f"{unit.obj['name']}@{unit.frame['name']}",
                             )
 

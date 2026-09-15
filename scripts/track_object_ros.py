@@ -85,6 +85,7 @@ def main():
         track_batch,
     )
     from utils.tracking_utils import (
+        apply_bb_axis_flip,
         draw_multi_camera_vis,
         load_sam3,
         set_logging_format,
@@ -115,7 +116,10 @@ def main():
         display = TkDisplay(title="ObjectTracker")
 
     tracked, _, refiner, glctx = build_multi_camera_state(
-        objects, cameras, args.debug, args.mesh_origin
+        objects, cameras, args.debug, args.mesh_origin,
+        flip_whole_along_bb_axis=(
+            consensus.flip_whole_along_bb_axis if consensus is not None else None
+        ),
     )
     _, sam = load_sam3(args.confidence)
     capture = MultiCameraCapture(cameras, args.width, args.height, args.fps)
@@ -245,9 +249,13 @@ def main():
                     from utils.consensus_tracking import (
                         evaluate_tracked_objects,
                         should_reset_any,
+                        update_consensus_display_poses,
                     )
                     consensus_results = evaluate_tracked_objects(
                         consensus, tracked, cameras
+                    )
+                    update_consensus_display_poses(
+                        consensus, tracked, cameras, consensus_results
                     )
                     if should_reset_any(consensus_results):
                         detail = "; ".join(
@@ -281,12 +289,24 @@ def main():
                             publisher = camera_pose_publishers[
                                 (unit.camera_idx, unit.obj["name"])
                             ]
-                            publisher.publish(pose_msg(state["pose"], frame_id))
+                            output_pose = apply_bb_axis_flip(
+                                state["pose"], unit.obj["to_origin"],
+                                unit.obj.get("flip_whole_along_bb_axis"),
+                            )
+                            publisher.publish(pose_msg(output_pose, frame_id))
 
                     for object_name, result in consensus_results.items():
                         if result.consistent and result.pose_world is not None:
+                            obj = next(
+                                item for item in tracked
+                                if item["name"] == object_name
+                            )
+                            output_pose = apply_bb_axis_flip(
+                                result.pose_world, obj["to_origin"],
+                                obj.get("flip_whole_along_bb_axis"),
+                            )
                             fused_publishers[object_name].publish(
-                                pose_msg(result.pose_world, consensus.world_frame)
+                                pose_msg(output_pose, consensus.world_frame)
                             )
 
                     for camera_index, frame in enumerate(frames):
