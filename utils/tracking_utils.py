@@ -155,6 +155,35 @@ def load_mesh(object_name: str) -> Tuple[str, Path]:
     return str(mesh_path), mesh_dir
 
 
+
+def make_bb_axis_flip(axis: Optional[str]) -> np.ndarray:
+    """Return a homogeneous 180-degree rotation about an OBB-local axis."""
+    transform = np.eye(4, dtype=np.float32)
+    if axis is None:
+        return transform
+    axis = str(axis).lower()
+    if axis not in {"x", "y", "z"}:
+        raise ValueError("flip_whole_along_bb_axis must be one of: x, y, z, or null")
+    index = {"x": 0, "y": 1, "z": 2}[axis]
+    transform[:3, :3] = -np.eye(3, dtype=np.float32)
+    transform[index, index] = 1.0
+    return transform
+
+
+def apply_bb_axis_flip(pose: np.ndarray, to_origin: np.ndarray,
+                       axis: Optional[str]) -> np.ndarray:
+    """Rotate an object pose 180 degrees about an OBB-local axis and center."""
+    pose = np.asarray(pose)
+    if axis is None:
+        return pose.copy()
+    to_center = np.linalg.inv(np.asarray(to_origin))
+    return pose @ to_center @ make_bb_axis_flip(axis) @ np.asarray(to_origin)
+
+
+def bb_center_pose(pose: np.ndarray, to_origin: np.ndarray) -> np.ndarray:
+    """Return the OBB-center pose corresponding to a mesh-origin pose."""
+    return np.asarray(pose) @ np.linalg.inv(np.asarray(to_origin))
+
 def create_shared_estimator_components():
     """
     Create shared scorer, refiner, and GL context for multi-object tracking.
@@ -391,11 +420,15 @@ def draw_multi_tracking_vis(
 
     for obj in tracked_objects:
         if obj["initialized"] and obj["pose"] is not None:
-            center_pose = obj["pose"] @ np.linalg.inv(obj["to_origin"])
+            output_pose = apply_bb_axis_flip(
+                obj["pose"], obj["to_origin"],
+                obj.get("flip_whole_along_bb_axis"),
+            )
+            center_pose = bb_center_pose(output_pose, obj["to_origin"])
             vis_rgb = draw_posed_3d_box(
                 K, img=vis_rgb, ob_in_cam=center_pose, bbox=obj["bbox"],
             )
-            axis_pose = obj["pose"] if obj.get("mesh_origin") else center_pose
+            axis_pose = output_pose if obj.get("mesh_origin") else center_pose
             vis_rgb = draw_xyz_axis(
                 vis_rgb,
                 ob_in_cam=axis_pose,

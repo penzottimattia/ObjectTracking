@@ -12,6 +12,10 @@ consensus:
   # axes are reversed. If so, apply 180 degrees about the forced axis; this
   # preserves the forced axis while correcting the full-frame twist.
   auto_correct_forced_axis_twist: true
+  # Optional: rotate the complete output frame by 180 degrees about this
+  # oriented-bounding-box-local axis. Applied to overlays, console output,
+  # per-camera ROS poses, and fused ROS poses.
+  flip_whole_along_bb_axis: null
 
 # world_T_camera transforms. Replace these example values with calibration results.
 cameras:

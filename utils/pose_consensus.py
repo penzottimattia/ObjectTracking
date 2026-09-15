@@ -203,7 +203,8 @@ class PoseConsensus:
                  min_cameras: int = 2,
                  failures_before_reset: int = 3,
                  force_align_axis: Optional[str] = None,
-                 auto_correct_forced_axis_twist: bool = True):
+                 auto_correct_forced_axis_twist: bool = True,
+                 flip_whole_along_bb_axis: Optional[str] = None):
         if min_cameras < 2:
             raise ValueError("min_cameras must be at least 2")
         if failures_before_reset < 1:
@@ -219,6 +220,13 @@ class PoseConsensus:
                 raise ValueError("force_align_axis must be one of: x, y, z")
         self.force_align_axis = force_align_axis
         self.auto_correct_forced_axis_twist = bool(auto_correct_forced_axis_twist)
+        if flip_whole_along_bb_axis is not None:
+            flip_whole_along_bb_axis = str(flip_whole_along_bb_axis).lower()
+            if flip_whole_along_bb_axis not in {"x", "y", "z"}:
+                raise ValueError(
+                    "flip_whole_along_bb_axis must be one of: x, y, z"
+                )
+        self.flip_whole_along_bb_axis = flip_whole_along_bb_axis
         self._failure_streaks: Dict[str, int] = {}
 
     @classmethod

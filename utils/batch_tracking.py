@@ -65,7 +65,8 @@ class MultiCameraCapture:
             except Exception: logging.exception("Could not stop camera '%s'", entry["name"])
 
 
-def build_multi_camera_state(object_names, camera_names, debug=0, mesh_origin=False):
+def build_multi_camera_state(object_names, camera_names, debug=0, mesh_origin=False,
+                             flip_whole_along_bb_axis=None):
     scorer, refiner, glctx = create_shared_estimator_components()
     tracked = []
     colors = [(0,255,0),(0,0,255),(255,0,0),(0,165,255),(255,255,0)]
@@ -79,6 +80,7 @@ def build_multi_camera_state(object_names, camera_names, debug=0, mesh_origin=Fa
         tracked.append({"name": name, "est": est, "mesh": mesh, "to_origin": to_origin,
                         "bbox": bbox, "color_bgr": colors[i % len(colors)],
                         "mesh_origin": mesh_origin,
+                        "flip_whole_along_bb_axis": flip_whole_along_bb_axis,
                         "camera_states": [{"initialized": False, "pose": None, "pose_last": None}
                                           for _ in camera_names]})
     return tracked, scorer, refiner, glctx

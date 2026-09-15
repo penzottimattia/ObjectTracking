@@ -79,3 +79,17 @@ about X, which leaves +X unchanged while flipping Y and Z back. This is not soft
 or unoriented-axis alignment: the positive forced-axis arrow still overlaps and
 points the same way in all views. Set the parameter to `false` to disable this
 automatic branch correction.
+
+
+### Whole output-frame flip around a bounding-box axis
+
+```yaml
+consensus:
+  flip_whole_along_bb_axis: x
+```
+
+Accepted values are `x`, `y`, `z`, or `null`. This applies a 180-degree
+rotation around the selected oriented-bounding-box-local axis and box center.
+The corrected frame is used consistently for visualization, standalone console
+output, individual camera ROS topics, and the fused ROS topic. FoundationPose
+internal tracking state and the raw poses used to test consensus remain unchanged.
