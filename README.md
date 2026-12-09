@@ -15,6 +15,11 @@ The project supports:
 > [!IMPORTANT]
 > FoundationPose is distributed under the NVIDIA Source Code License included at `FoundationPose/LICENSE`. Its use is limited to non-commercial research or evaluation. Review all bundled component licenses before redistributing or using this project.
 
+<div align="center">
+  <img src="demo.gif" alt="Tracking demo" />
+  <p><em>Multi-camera view with averaged estimate (after calibration with any 3D-printed object), with consensus for automatic recovery from occlusion and drift.</em></p>
+</div>
+
 ## Tracking pipeline
 
 1. Load the mesh associated with each requested object.
